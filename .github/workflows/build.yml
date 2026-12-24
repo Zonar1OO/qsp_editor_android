@@ -44,7 +44,12 @@ jobs:
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --console=plain --stacktrace 2>&1 | tee build.log
+        run: |
+          gradle assembleDebug --no-daemon --console=plain --stacktrace 2>&1 | tee build.log
+          mkdir -p apk-out
+          find app/build -name '*.apk' -exec cp {} apk-out/ \;
+          echo "--- APK candidates ---"
+          ls -la apk-out
 
       - name: Upload build log
         if: always()
@@ -54,8 +59,8 @@ jobs:
           path: build.log
 
       - name: Upload APK
-        if: success()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: qsp-editor-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: apk-out
