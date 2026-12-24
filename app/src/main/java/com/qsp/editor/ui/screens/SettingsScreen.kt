@@ -58,7 +58,7 @@ fun SettingsScreen(settings: AppSettingsState, onBack: () -> Unit) {
             )
             Slider(
                 value = settings.fontSize.toFloat(),
-                onValueChange = { settings.setFontSize(it.toInt()) },
+                onValueChange = { settings.updateFontSize(it.toInt()) },
                 valueRange = 10f..28f,
                 steps = 17
             )

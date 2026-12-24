@@ -30,7 +30,7 @@ class AppSettingsState(context: Context) {
         }).apply()
     }
 
-    fun setFontSize(value: Int) {
+    fun updateFontSize(value: Int) {
         fontSize = value.coerceIn(10, 28)
         prefs.edit().putInt("font_size", fontSize).apply()
     }
