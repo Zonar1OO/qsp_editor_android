@@ -45,11 +45,25 @@ jobs:
 
       - name: Build debug APK
         run: |
-          gradle assembleDebug --no-daemon --console=plain --stacktrace 2>&1 | tee build.log
+          set -o pipefail
+          gradle assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
           mkdir -p apk-out
           find app/build -name '*.apk' -exec cp {} apk-out/ \;
           echo "--- APK candidates ---"
           ls -la apk-out
+
+      - name: Surface Gradle errors as annotations
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            grep -E "e: |error:|FAILURE|What went wrong|Execution failed|Caused by:|^> |Could not |Unresolved" build.log \
+              | tail -30 \
+              | while IFS= read -r line; do
+                  echo "::error title=Gradle build failed::${line}"
+                done
+          else
+            echo "::error title=Gradle build failed::no build.log produced"
+          fi
 
       - name: Upload build log
         if: always()
@@ -59,7 +73,7 @@ jobs:
           path: build.log
 
       - name: Upload APK
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: qsp-editor-debug-apk
