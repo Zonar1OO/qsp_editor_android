@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,7 +37,7 @@ private val REFERENCE = listOf(
     "take / drop" to "Взять/выбросить объект из инвентаря.",
     "if / else / elseif" to "Условный блок: if a > b: ... end.",
     "while" to "Цикл: while x < 10: ... end.",
-    "for" to "Цикл по массиву: for $i from arr: ... end.",
+    "for" to "Цикл по массиву: for \$i from arr: ... end.",
     "func / endfunc" to "Функция: func add(a,b): ... endfunc.",
     "dynamic / enddynamic" to "Динамическая локация, пересчитывается при показе.",
     "exec" to "Выполняет строку как код QSP: exec \"msg 'x'\".",
@@ -46,6 +47,7 @@ private val REFERENCE = listOf(
     "xgoto" to "Переход в локацию, имя которой лежит в переменной.",
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReferenceScreen(onBack: () -> Unit) {
     Scaffold(
