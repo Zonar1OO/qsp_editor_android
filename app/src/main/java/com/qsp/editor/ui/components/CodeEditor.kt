@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
@@ -29,6 +30,7 @@ fun CodeEditor(
     onValueChange: (TextFieldValue) -> Unit,
     modifier: Modifier = Modifier,
     textStyle: TextStyle = LocalTextStyle.current,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val highlighted = remember(value.text) { QspHighlight.highlight(value.text) }
     BasicTextField(
@@ -38,6 +40,7 @@ fun CodeEditor(
         textStyle = textStyle,
         cursorBrush = SolidColor(Color.White),
         visualTransformation = HighlightTransformation(highlighted),
+        onTextLayout = onTextLayout,
     )
 }
 

@@ -20,30 +20,81 @@ class EditorViewModel : ViewModel() {
     var state by mutableStateOf(EditorState())
         private set
 
+    // --- Undo / Redo -------------------------------------------------------
+    private val undoStack = ArrayDeque<TextFieldValue>()
+    private val redoStack = ArrayDeque<TextFieldValue>()
+    private var lastPushAt = 0L
+
     fun onTextChanged(value: TextFieldValue) {
         val changed = value.text != state.text.text
+        if (changed) {
+            val now = System.currentTimeMillis()
+            // Склеиваем быструю печать в один шаг отмены
+            if (now - lastPushAt > 700) {
+                pushUndo(state.text)
+                redoStack.clear()
+                lastPushAt = now
+            }
+        }
         state = state.copy(
             text = value,
             dirty = if (changed) true else state.dirty,
-            status = if (changed) "Изменено" else state.status
+            status = if (changed) "Изменено" else state.status,
         )
     }
 
+    private fun pushUndo(snapshot: TextFieldValue) {
+        undoStack.addLast(snapshot)
+        while (undoStack.size > 200) undoStack.removeFirst()
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) {
+            state = state.copy(status = "Нечего отменять")
+            return
+        }
+        redoStack.addLast(state.text)
+        val prev = undoStack.removeLast()
+        lastPushAt = 0L
+        state = state.copy(text = prev, dirty = true, status = "Отменено")
+    }
+
+    fun redo() {
+        if (redoStack.isEmpty()) {
+            state = state.copy(status = "Нечего повторять")
+            return
+        }
+        undoStack.addLast(state.text)
+        val next = redoStack.removeLast()
+        lastPushAt = 0L
+        state = state.copy(text = next, dirty = true, status = "Повторено")
+    }
+
+    private fun clearHistory() {
+        undoStack.clear()
+        redoStack.clear()
+        lastPushAt = 0L
+    }
+
+    // --- Файлы -------------------------------------------------------------
+
     fun newFile() {
+        clearHistory()
         state = EditorState(
             text = TextFieldValue(TEMPLATE),
             fileName = "untitled.qsp",
-            status = "Новый файл"
+            status = "Новый файл",
         )
     }
 
     fun openFromContent(name: String, content: String, uri: Uri? = null) {
+        clearHistory()
         state = state.copy(
             text = TextFieldValue(content),
             fileName = name,
             uri = uri,
             dirty = false,
-            status = "Открыто: $name"
+            status = "Открыто: $name",
         )
     }
 
@@ -51,7 +102,7 @@ class EditorViewModel : ViewModel() {
         state = state.copy(
             dirty = false,
             uri = uri ?: state.uri,
-            status = "Сохранено: ${state.fileName ?: ""}"
+            status = "Сохранено: ${state.fileName ?: ""}",
         )
     }
 
@@ -60,22 +111,29 @@ class EditorViewModel : ViewModel() {
     }
 
     companion object {
-        const val TEMPLATE = """' QSP игра — пример, сгенерированный редактором
-loc start
-    msg "Привет! Это редактор QSP для Android."
-    act "Начать игру": gt main
-end
+        /**
+         * Новый файл в текстовом формате QSP (qsps):
+         * локации начинаются с '# имя' и заканчиваются строкой '---'.
+         * Синтаксис — по официальной грамматике QSP.
+         */
+        const val TEMPLATE = """# start
+*pl 'Привет! Это редактор QSP для Android.'
+*pl 'Нажми «Начать игру», чтобы перейти в локацию.'
+act 'Начать игру': gt 'main'
+---
 
-loc main
-    msg "Ты в главной локации."
-    act "В инвентарь": take apple
-    act "Выход": exit
-end
+# main
+*pl 'Ты в главной локации. Осмотрись и действуй.'
+act 'Осмотреться': msg 'Вокруг тишина и запах старых игр.'
+act 'В инвентарь': gt 'inv'
+act 'В начало': gt 'start'
+---
 
-' Яблоко как объект инвентаря
-obj apple
-    act "Съесть": msg "Вкусно!"; drop apple
-end
+# inv
+*pl 'Инвентарь пока пуст.'
+*pl 'Но места для находок много.'
+act 'Назад': gt 'main'
+---
 """
     }
 }

@@ -7,12 +7,19 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 
 /**
- * Лёгкий лексер/подсветчик синтаксиса QSP.
+ * Лёгкий лексер/подсветка синтаксиса QSP (формат qsps).
  *
  * Строит [AnnotatedString] той же длины, что и исходный текст
  * (цвета накладываются поверх символов, символы не меняются),
- * поэтому его можно использовать как VisualTransformation для TextField
+ * поэтому подходит как VisualTransformation для TextField
  * с тождественным отображением смещений курсора.
+ *
+ * Синтаксис по официальной грамматике QSP (QSPFoundation/qsp, help/qsp_grammar.peg):
+ *  - комментарий: `!` до конца строки (в позиции statement'а);
+ *  - строки: '...' и "...", удвоенная кавычка — экранирование, <<выражение>> — подстановка;
+ *  - метка: строка, начинающаяся с `:`;
+ *  - заголовок локации: строка, начинающаяся с `#`;
+ *  - звёздные statement'ы: *p, *pl, *nl, *clear, *clr.
  */
 object QspHighlight {
 
@@ -23,72 +30,175 @@ object QspHighlight {
     private val functionStyle = SpanStyle(color = Color(0xFF4EC9B0))
     private val constantStyle = SpanStyle(color = Color(0xFF569CD6))
     private val labelStyle = SpanStyle(color = Color(0xFFDCDCAA), fontWeight = FontWeight.Bold)
+    private val locationStyle = SpanStyle(color = Color(0xFF4FC1FF), fontWeight = FontWeight.Bold)
+    private val variableStyle = SpanStyle(color = Color(0xFF9CDCFE))
     private val operatorStyle = SpanStyle(color = Color(0xFFD4D4D4))
 
-    private val OPERATOR_CHARS = "+-*/\\^&|!<>=%#.,:()[]{};".toSet()
+    private val OPERATOR_CHARS = "+-*/\\^&|<>=%#.,:()[]{};!?".toSet()
+
+    private fun isNameChar(c: Char) = c.isLetterOrDigit() || c == '_'
 
     fun highlight(text: String): AnnotatedString {
         val builder = AnnotatedString.Builder()
         builder.append(text)
-        var i = 0
         val n = text.length
+        var i = 0
+        var lineStart = true          // с начала строки ещё не было токенов
+        var prevNonWs: Char = '\n'    // последний не-пробельный символ (для `!` после `&`)
+
         while (i < n) {
             val c = text[i]
             when {
-                // Однострочный комментарий QSP начинается с апострофа
-                c == '\'' -> {
+                c == '\n' -> { lineStart = true; prevNonWs = '\n'; i++ }
+                c == ' ' || c == '\t' || c == '\r' -> i++
+
+                // Комментарий: '!' в позиции statement'а (начало строки или после '&')
+                c == '!' && (lineStart || prevNonWs == '&') -> {
                     val start = i
                     while (i < n && text[i] != '\n') i++
                     builder.addStyle(commentStyle, start, i)
+                    lineStart = false
+                    prevNonWs = '!'
                 }
-                // Строковый литерал в двойных кавычках, "" — экранированная кавычка
-                c == '"' -> {
+
+                // Заголовок локации: '# имя' в начале строки
+                c == '#' && lineStart -> {
                     val start = i
-                    i++
-                    while (i < n) {
-                        when {
-                            text[i] == '"' && i + 1 < n && text[i + 1] == '"' -> i += 2
-                            text[i] == '"' -> { i++; break }
-                            text[i] == '\n' -> break
-                            else -> i++
-                        }
-                    }
-                    builder.addStyle(stringStyle, start, i)
+                    while (i < n && text[i] != '\n') i++
+                    builder.addStyle(locationStyle, start, i)
+                    lineStart = false
+                    prevNonWs = '#'
                 }
-                // Числа (включая дробные и экспоненциальную запись)
-                c.isDigit() -> {
-                    val start = i
-                    while (i < n && (text[i].isDigit() || text[i] == '.' ||
-                            text[i].equals('e', true) || text[i] == '+' || text[i] == '-')
-                    ) i++
-                    builder.addStyle(numberStyle, start, i)
-                }
-                // Метка локации/действия в старом синтаксисе: строка, начинающаяся с '*'
-                c == '*' && (i == 0 || text[i - 1] == '\n') -> {
+
+                // Метка: ': имя' в начале строки
+                c == ':' && lineStart -> {
                     val start = i
                     while (i < n && text[i] != '\n') i++
                     builder.addStyle(labelStyle, start, i)
+                    lineStart = false
+                    prevNonWs = ':'
                 }
+
+                // Звёздные statement'ы: *p, *pl, *nl, *clear, *clr
+                c == '*' -> {
+                    val kw = QspKeywords.STAR_STATEMENTS.firstOrNull { k ->
+                        i + k.length <= n &&
+                            text.regionMatches(i, k, 0, k.length, ignoreCase = true) &&
+                            (i + k.length >= n || !isNameChar(text[i + k.length]))
+                    }
+                    if (kw != null) {
+                        builder.addStyle(keywordStyle, i, i + kw.length)
+                        i += kw.length
+                        lineStart = false
+                        prevNonWs = '*'
+                    } else {
+                        val start = i
+                        while (i < n && text[i] in OPERATOR_CHARS && text[i] != '!') i++
+                        if (i == start) i++
+                        builder.addStyle(operatorStyle, start, i)
+                        lineStart = false
+                        prevNonWs = text[i - 1]
+                    }
+                }
+
+                // Строки: '...' и "...", '' / "" — экранирование
+                c == '"' || c == '\'' -> {
+                    val start = i
+                    val quote = c
+                    i++
+                    while (i < n) {
+                        if (text[i] == quote) {
+                            if (i + 1 < n && text[i + 1] == quote) { i += 2; continue }
+                            i++; break
+                        }
+                        if (text[i] == '\n') lineStart = true
+                        i++
+                    }
+                    builder.addStyle(stringStyle, start, i)
+                    lineStart = false
+                    prevNonWs = quote
+                }
+
+                // Числа: 123, 1.5, 2e-3
+                c.isDigit() -> {
+                    val start = i
+                    while (i < n && text[i].isDigit()) i++
+                    if (i + 1 < n && text[i] == '.' && text[i + 1].isDigit()) {
+                        i++
+                        while (i < n && text[i].isDigit()) i++
+                    }
+                    if (i < n && (text[i] == 'e' || text[i] == 'E')) {
+                        var j = i + 1
+                        if (j < n && (text[j] == '+' || text[j] == '-')) j++
+                        if (j < n && text[j].isDigit()) {
+                            i = j
+                            while (i < n && text[i].isDigit()) i++
+                        }
+                    }
+                    builder.addStyle(numberStyle, start, i)
+                    lineStart = false
+                    prevNonWs = text[i - 1]
+                }
+
+                // Неопределённость '?'
+                c == '?' -> {
+                    builder.addStyle(constantStyle, i, i + 1)
+                    i++
+                    lineStart = false
+                    prevNonWs = '?'
+                }
+
+                // Пользовательские @функции / @@statement'ы
+                c == '@' -> {
+                    val start = i
+                    while (i < n && text[i] == '@') i++
+                    while (i < n && isNameChar(text[i])) i++
+                    builder.addStyle(functionStyle, start, i)
+                    lineStart = false
+                    prevNonWs = '@'
+                }
+
+                // Строки с префиксом типа: $str, #num, %tuple
+                c == '$' || c == '#' || c == '%' -> {
+                    val start = i
+                    i++
+                    if (i < n && (text[i].isLetter() || text[i] == '_')) {
+                        while (i < n && isNameChar(text[i])) i++
+                        builder.addStyle(variableStyle, start, i)
+                    } else {
+                        builder.addStyle(operatorStyle, start, i)
+                    }
+                    lineStart = false
+                    prevNonWs = text[i - 1]
+                }
+
                 // Идентификаторы, ключевые слова и функции
                 c.isLetter() || c == '_' -> {
                     val start = i
-                    while (i < n && (text[i].isLetterOrDigit() || text[i] == '_')) i++
-                    val word = text.substring(start, i).lowercase()
+                    while (i < n && isNameChar(text[i])) i++
+                    val word = text.substring(start, i)
+                    val lw = word.lowercase()
                     val style = when {
-                        word in QspKeywords.STRUCTURAL -> keywordStyle
-                        word in QspKeywords.FUNCTIONS -> functionStyle
-                        word in QspKeywords.CONSTANTS -> constantStyle
+                        lw in QspKeywords.STATEMENTS -> keywordStyle
+                        lw in QspKeywords.FUNCTIONS -> functionStyle
                         else -> null
                     }
                     if (style != null) builder.addStyle(style, start, i)
+                    lineStart = false
+                    prevNonWs = text[i - 1]
                 }
+
                 // Операторы и пунктуация
                 c in OPERATOR_CHARS -> {
                     val start = i
-                    while (i < n && text[i] in OPERATOR_CHARS) i++
+                    while (i < n && text[i] in OPERATOR_CHARS && text[i] != '!') i++
+                    if (i == start) i++
                     builder.addStyle(operatorStyle, start, i)
+                    lineStart = false
+                    prevNonWs = text[i - 1]
                 }
-                else -> i++
+
+                else -> { i++; lineStart = false; prevNonWs = c }
             }
         }
         return builder.toAnnotatedString()

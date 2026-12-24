@@ -34,6 +34,9 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# Keystore files
+# Keystore files (подпись релиза — никогда не коммитить)
 *.jks
 *.keystore
+*.p12
+keystore.properties
+release-keystore.password.txt
